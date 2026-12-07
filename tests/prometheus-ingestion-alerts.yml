@@ -1,0 +1,137 @@
+rule_files:
+  - ../config/prometheus-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Both targets scrape successfully, but neither has written yet. Each gets
+  # its own candle-length startup grace; the faster alert must not mask 4h.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="trading-agent",instance="one:8000",agent_id="sol-1h-trend-pullback-overlay-live",service="one"}'
+        values: '1+0x250'
+      - series: 'up{job="trading-agent",instance="four:8000",agent_id="sol-4h-panic-block-paper",service="four"}'
+        values: '1+0x250'
+    alert_rule_test:
+      - eval_time: 64m
+        alertname: IngestionMetricMissing1h
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: IngestionMetricMissing1h
+        exp_alerts:
+          - exp_labels: {job: trading-agent, instance: 'one:8000', agent_id: sol-1h-trend-pullback-overlay-live, service: one, severity: warning}
+            exp_annotations:
+              summary: 'DB ingestion metric missing (one)'
+              description: 'Agent sol-1h-trend-pullback-overlay-live has not exposed a successful-write age for 65 minutes or its scrape is failing. Check ingestion, metrics and AgentDown.'
+      - eval_time: 244m
+        alertname: IngestionMetricMissing4h
+        exp_alerts: []
+      - eval_time: 245m
+        alertname: IngestionMetricMissing4h
+        exp_alerts:
+          - exp_labels: {job: trading-agent, instance: 'four:8000', agent_id: sol-4h-panic-block-paper, service: four, severity: warning}
+            exp_annotations:
+              summary: 'DB ingestion metric missing (four)'
+              description: 'Agent sol-4h-panic-block-paper has not exposed a successful-write age for 245 minutes or its scrape is failing. Check ingestion, metrics and AgentDown.'
+  # The other target's metric must not mask absence. A metric appearing clears
+  # a firing alert; disappearing again starts a fresh grace period.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="trading-agent",instance="one:8000",agent_id="sol-1h-trend-pullback-overlay-live",service="one"}'
+        values: '1+0x150'
+      - series: 'ingest_db_last_write_age_seconds{job="trading-agent",instance="four:8000",agent_id="sol-4h-panic-block-paper",service="four"}'
+        values: '0+0x150'
+      - series: 'ingest_db_last_write_age_seconds{job="trading-agent",instance="one:8000",agent_id="sol-1h-trend-pullback-overlay-live",service="one"}'
+        values: '_x65 0 stale _x84'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: IngestionMetricMissing1h
+        exp_alerts: []
+      - eval_time: 131m
+        alertname: IngestionMetricMissing1h
+        exp_alerts:
+          - exp_labels: {job: trading-agent, instance: 'one:8000', agent_id: sol-1h-trend-pullback-overlay-live, service: one, severity: warning}
+            exp_annotations:
+              summary: 'DB ingestion metric missing (one)'
+              description: 'Agent sol-1h-trend-pullback-overlay-live has not exposed a successful-write age for 65 minutes or its scrape is failing. Check ingestion, metrics and AgentDown.'
+  # A firing alert clears when the target emits its first successful write.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="trading-agent",instance="one:8000",agent_id="sol-1h-trend-pullback-overlay-live",service="one"}'
+        values: '1+0x100'
+      - series: 'ingest_db_last_write_age_seconds{job="trading-agent",instance="one:8000",agent_id="sol-1h-trend-pullback-overlay-live",service="one"}'
+        values: '_x66 0+0x34'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: IngestionMetricMissing1h
+        exp_alerts:
+          - exp_labels: {job: trading-agent, instance: 'one:8000', agent_id: sol-1h-trend-pullback-overlay-live, service: one, severity: warning}
+            exp_annotations:
+              summary: 'DB ingestion metric missing (one)'
+              description: 'Agent sol-1h-trend-pullback-overlay-live has not exposed a successful-write age for 65 minutes or its scrape is failing. Check ingestion, metrics and AgentDown.'
+      - eval_time: 66m
+        alertname: IngestionMetricMissing1h
+        exp_alerts: []
+  # A prolonged scrape failure triggers both the primary AgentDown and the
+  # missing-metric warning after its full grace, rather than resetting it.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="trading-agent",instance="one:8000",agent_id="sol-1h-trend-pullback-overlay-live",service="one"}'
+        values: '0+0x150'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: IngestionMetricMissing1h
+        exp_alerts:
+          - exp_labels: {job: trading-agent, instance: 'one:8000', agent_id: sol-1h-trend-pullback-overlay-live, service: one, severity: warning}
+            exp_annotations:
+              summary: 'DB ingestion metric missing (one)'
+              description: 'Agent sol-1h-trend-pullback-overlay-live has not exposed a successful-write age for 65 minutes or its scrape is failing. Check ingestion, metrics and AgentDown.'
+      - eval_time: 100m
+        alertname: AgentDown
+        exp_alerts:
+          - exp_labels: {job: trading-agent, instance: 'one:8000', agent_id: sol-1h-trend-pullback-overlay-live, service: one, severity: critical}
+            exp_annotations:
+              summary: 'Trading agent DOWN (one)'
+              description: 'Agent sol-1h-trend-pullback-overlay-live (one:8000) has been unreachable for 2 minutes.'
+  # Production uses 15s scrapes and 1m rule evaluations. A failed scrape every
+  # 30m lands on an evaluation, with successful scrapes in between. Neither
+  # candle-length timer may restart at those failures.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="trading-agent",instance="one:8000",agent_id="sol-1h-trend-pullback-overlay-live",service="one"}'
+        values: '1+0x119 0 1+0x118 0 1+0x118 0 1+0x118 0 1+0x118 0 1+0x118 0 1+0x118 0 1+0x118 0 1+0x40'
+      - series: 'up{job="trading-agent",instance="four:8000",agent_id="sol-4h-panic-block-paper",service="four"}'
+        values: '1+0x119 0 1+0x118 0 1+0x118 0 1+0x118 0 1+0x118 0 1+0x118 0 1+0x118 0 1+0x118 0 1+0x40'
+    alert_rule_test:
+      - eval_time: 64m
+        alertname: IngestionMetricMissing1h
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: IngestionMetricMissing1h
+        exp_alerts:
+          - exp_labels: {job: trading-agent, instance: 'one:8000', agent_id: sol-1h-trend-pullback-overlay-live, service: one, severity: warning}
+            exp_annotations:
+              summary: 'DB ingestion metric missing (one)'
+              description: 'Agent sol-1h-trend-pullback-overlay-live has not exposed a successful-write age for 65 minutes or its scrape is failing. Check ingestion, metrics and AgentDown.'
+      - eval_time: 244m
+        alertname: IngestionMetricMissing4h
+        exp_alerts: []
+      - eval_time: 245m
+        alertname: IngestionMetricMissing4h
+        exp_alerts:
+          - exp_labels: {job: trading-agent, instance: 'four:8000', agent_id: sol-4h-panic-block-paper, service: four, severity: warning}
+            exp_annotations:
+              summary: 'DB ingestion metric missing (four)'
+              description: 'Agent sol-4h-panic-block-paper has not exposed a successful-write age for 245 minutes or its scrape is failing. Check ingestion, metrics and AgentDown.'
+  # Failed scrapes stale an existing gauge; successful recovery restores it and
+  # clears the pending timer, without a false warning for brief interruptions.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="trading-agent",instance="one:8000",agent_id="sol-1h-trend-pullback-overlay-live",service="one"}'
+        values: '1+0x119 0 1+0x280'
+      - series: 'ingest_db_last_write_age_seconds{job="trading-agent",instance="one:8000",agent_id="sol-1h-trend-pullback-overlay-live",service="one"}'
+        values: '10+0x119 stale 10+0x280'
+    alert_rule_test:
+      - eval_time: 95m
+        alertname: IngestionMetricMissing1h
+        exp_alerts: []

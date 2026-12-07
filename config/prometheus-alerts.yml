@@ -80,8 +80,7 @@ groups:
 
       # Closed-candle writes only. A healthy 1h agent is silent for ~3600s and a healthy
       # 4h agent for ~14400s, so a flat 1800s threshold would page through every normal bar.
-      # for: 5m requires the close to be missed by 5 minutes. No absent(): a process that
-      # has not written yet has no sample, and absent() would page until that first write.
+      # for: 5m requires the close to be missed by 5 minutes.
       # Ids and bar lengths mirror the file_sd agents.
       - alert: IngestionStale
         expr: |
@@ -93,6 +92,34 @@ groups:
         annotations:
           summary: "DB ingestion stale ({{ $labels.service }})"
           description: "Agent {{ $labels.agent_id }} ({{ $labels.instance }}) missed its candle-close database write. 1h agents page after 3600s plus 5m; 4h agents page after 14400s plus 5m."
+
+      # The gauge appears only after the first successful write. Allow one full
+      # candle plus five minutes after startup or loss of the series. Match by
+      # target identity so another healthy agent cannot hide a missing gauge.
+      # Keep the timer running across failed scrapes: up=0 still identifies the
+      # target. A prolonged outage can also trigger this warning; AgentDown is
+      # the primary critical alert. A removed target is covered by ScrapeTargetGone.
+      - alert: IngestionMetricMissing1h
+        expr: |
+          up{job="trading-agent",agent_id="sol-1h-trend-pullback-overlay-live"}
+          unless on (job, instance, agent_id) ingest_db_last_write_age_seconds{job="trading-agent"}
+        for: 65m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DB ingestion metric missing ({{ $labels.service }})"
+          description: "Agent {{ $labels.agent_id }} has not exposed a successful-write age for 65 minutes or its scrape is failing. Check ingestion, metrics and AgentDown."
+
+      - alert: IngestionMetricMissing4h
+        expr: |
+          up{job="trading-agent",agent_id="sol-4h-panic-block-paper"}
+          unless on (job, instance, agent_id) ingest_db_last_write_age_seconds{job="trading-agent"}
+        for: 245m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DB ingestion metric missing ({{ $labels.service }})"
+          description: "Agent {{ $labels.agent_id }} has not exposed a successful-write age for 245 minutes or its scrape is failing. Check ingestion, metrics and AgentDown."
 
       # Offsite backup staleness.
       #
