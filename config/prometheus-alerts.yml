@@ -96,28 +96,30 @@ groups:
       # The gauge appears only after the first successful write. Allow one full
       # candle plus five minutes after startup or loss of the series. Match by
       # target identity so another healthy agent cannot hide a missing gauge.
-      # A failed/missing scrape is covered separately by AgentDown/ScrapeTargetGone.
+      # Keep the timer running across failed scrapes: up=0 still identifies the
+      # target. A prolonged outage can also trigger this warning; AgentDown is
+      # the primary critical alert. A removed target is covered by ScrapeTargetGone.
       - alert: IngestionMetricMissing1h
         expr: |
-          (up{job="trading-agent",agent_id="sol-1h-trend-pullback-overlay-live"} == 1)
+          up{job="trading-agent",agent_id="sol-1h-trend-pullback-overlay-live"}
           unless on (job, instance, agent_id) ingest_db_last_write_age_seconds{job="trading-agent"}
         for: 65m
         labels:
           severity: warning
         annotations:
           summary: "DB ingestion metric missing ({{ $labels.service }})"
-          description: "Agent {{ $labels.agent_id }} is scrapeable but has not exposed a successful-write age for 65 minutes. Check ingestion and metrics."
+          description: "Agent {{ $labels.agent_id }} has not exposed a successful-write age for 65 minutes or its scrape is failing. Check ingestion, metrics and AgentDown."
 
       - alert: IngestionMetricMissing4h
         expr: |
-          (up{job="trading-agent",agent_id="sol-4h-panic-block-paper"} == 1)
+          up{job="trading-agent",agent_id="sol-4h-panic-block-paper"}
           unless on (job, instance, agent_id) ingest_db_last_write_age_seconds{job="trading-agent"}
         for: 245m
         labels:
           severity: warning
         annotations:
           summary: "DB ingestion metric missing ({{ $labels.service }})"
-          description: "Agent {{ $labels.agent_id }} is scrapeable but has not exposed a successful-write age for 245 minutes. Check ingestion and metrics."
+          description: "Agent {{ $labels.agent_id }} has not exposed a successful-write age for 245 minutes or its scrape is failing. Check ingestion, metrics and AgentDown."
 
       # Offsite backup staleness.
       #
