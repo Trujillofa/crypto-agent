@@ -45,6 +45,15 @@ jobs:
       - name: Run tests
         run: uv run pytest -v
 
+  prometheus-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and test Prometheus rules
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD:/work:ro" -w /work prom/prometheus:v2.47.0 check rules config/prometheus-alerts.yml
+          docker run --rm --entrypoint promtool -v "$PWD:/work:ro" -w /work prom/prometheus:v2.47.0 test rules tests/prometheus-ingestion-alerts.yml
+
   docker-test:
     needs: [lint, test]
     runs-on: ubuntu-latest
