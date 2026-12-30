@@ -28,6 +28,28 @@ groups:
           summary: "API rate-limit headroom low"
           description: "Remaining Binance API weight is below 20% on {{ $labels.instance }}."
 
+  - name: trading-agent-resource-guards
+    rules:
+      - alert: AgentIngestionErrorRate
+        expr: sum(rate(ingest_errors_total{job="trading-agent"}[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          alert_type: ingestion_error
+        annotations:
+          summary: "High agent ingestion error rate"
+          description: "Agent error rate is above 0.1 errors/second over the last 5 minutes."
+
+      - alert: AgentHighMemoryUsage
+        expr: max(process_resident_memory_bytes{job="trading-agent"}) > 536870912
+        for: 5m
+        labels:
+          severity: warning
+          alert_type: resource
+        annotations:
+          summary: "High memory usage detected"
+          description: "Max agent memory usage is above 512MB."
+
   - name: infrastructure-coverage
     rules:
       # Still in file_sd, scrape failing. Labels agent_id and service come from agents.json.
